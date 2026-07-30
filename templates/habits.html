@@ -1,0 +1,132 @@
+{% extends 'base.html' %}
+
+{% block content %}
+    <h1 class="text-2xl font-semibold mb-1">Habits</h1>
+    <p class="text-sm opacity-60 mb-4">Your habits are private by default. Share individual ones with specific friends below.</p>
+
+    <form method="post" action="/habits/create" class="card rounded-2xl p-4 mb-6 grid md:grid-cols-4 gap-3 items-center">
+      <input name="name" placeholder="Habit name (e.g., Walk 20 min)" required
+             class="px-3 py-2 rounded-lg bg-slate-800 border border-white/10" />
+      <input name="color" type="color" value="#3b82f6" class="px-3 py-2 rounded-lg bg-slate-800 border border-white/10 h-10" />
+      <div class="flex items-center gap-2">
+        <input name="penalty" type="number" step="0.01" min="0" value="0" placeholder="0.00"
+               class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-white/10" />
+        <span class="text-xs opacity-70 whitespace-nowrap">EGP if missed</span>
+      </div>
+      <button class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-medium">Add Habit</button>
+    </form>
+
+    <div class="grid gap-3">
+      {% if habits %}
+      {% for habit in habits %}
+      <div class="card rounded-2xl p-4 md:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-3 h-3 rounded-full shrink-0" style="background:{{ habit.color }}"></div>
+            <div class="font-medium truncate">{{ habit.name }}</div>
+            <div class="text-xs opacity-50">Added {{ habit.created_at.strftime("%b %d, %Y") }}</div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" class="edit-toggle-btn px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs" data-target="edit-{{ habit.id }}">Edit</button>
+            <form action="/habits/{{ habit.id }}/delete" method="post" onsubmit="return confirm('Delete this habit? This also removes its check-in history.')">
+              <button class="px-3 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-xs">Delete</button>
+            </form>
+          </div>
+        </div>
+
+        <form id="edit-{{ habit.id }}" action="/habits/{{ habit.id }}/update" method="post" class="hidden grid md:grid-cols-4 gap-3 items-center mb-4 pb-4 border-b border-white/5">
+          <input name="name" value="{{ habit.name }}" required class="px-3 py-2 rounded-lg bg-slate-800 border border-white/10" />
+          <input name="color" type="color" value="{{ habit.color }}" class="px-3 py-2 rounded-lg bg-slate-800 border border-white/10 h-10" />
+          <div class="flex items-center gap-2">
+            <input name="penalty" type="number" step="0.01" min="0" value="{{ habit.penalty_amount }}"
+                   class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-white/10" />
+            <span class="text-xs opacity-70 whitespace-nowrap">EGP if missed</span>
+          </div>
+          <button class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">Save changes</button>
+        </form>
+
+        <div class="text-xs opacity-60 mb-2">
+          Penalty if missed: <span class="font-medium opacity-90">{{ "%.2f"|format(habit.penalty_amount) }} EGP</span>
+        </div>
+
+        <div class="pt-1">
+          <div class="text-xs opacity-60 mb-2">Share this habit with</div>
+          {% if friends %}
+          <div class="flex flex-wrap gap-2">
+            {% for f in friends %}
+            {% set is_shared = habit.id in shared_with and f.id in shared_with[habit.id] %}
+            <button
+              type="button"
+              class="share-toggle {{ 'is-on' if is_shared else '' }}"
+              data-habit-id="{{ habit.id }}"
+              data-friend-id="{{ f.id }}"
+              aria-pressed="{{ 'true' if is_shared else 'false' }}">
+              <span class="share-avatar">{{ f.username[0]|upper }}</span>
+              <span>{{ f.username }}</span>
+              <span class="share-dot"></span>
+            </button>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-xs opacity-50">Add friends first to be able to share habits with them.</p>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+      {% else %}
+      <div class="card rounded-2xl p-6 text-center">
+        <p class="opacity-70">No habits yet — add your first one above.</p>
+      </div>
+      {% endif %}
+    </div>
+
+  <style>
+    .share-toggle{
+      display:inline-flex; align-items:center; gap:6px;
+      font-size:.78rem; padding:5px 10px 5px 6px; border-radius:999px;
+      background: rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.1);
+      opacity:.75; transition: background-color .15s ease, opacity .15s ease, border-color .15s ease;
+    }
+    .share-toggle:hover{ opacity:1; }
+    .share-toggle.is-on{
+      background: rgba(16,185,129,.14); border-color: rgba(16,185,129,.4); opacity:1;
+    }
+    .share-avatar{
+      width:16px; height:16px; border-radius:999px; background:rgba(255,255,255,.12);
+      display:inline-flex; align-items:center; justify-content:center; font-size:.6rem; font-weight:700;
+    }
+    .share-dot{
+      width:7px; height:7px; border-radius:999px; background: rgba(255,255,255,.2); margin-left:2px;
+    }
+    .share-toggle.is-on .share-dot{ background: #10b981; }
+  </style>
+
+  <script>
+    document.querySelectorAll('.edit-toggle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const form = document.getElementById(btn.dataset.target);
+        form.classList.toggle('hidden');
+      });
+    });
+
+    document.querySelectorAll('.share-toggle').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const habitId = btn.dataset.habitId;
+        const friendId = btn.dataset.friendId;
+
+        btn.style.pointerEvents = 'none';
+        try {
+          const response = await axios.post(`/habits/${habitId}/share/toggle`, new URLSearchParams({ friend_id: friendId }));
+          if (response.data.ok) {
+            btn.classList.toggle('is-on', response.data.shared);
+            btn.setAttribute('aria-pressed', response.data.shared ? 'true' : 'false');
+          }
+        } catch (e) {
+          alert('Could not update sharing right now. Please try again.');
+        } finally {
+          btn.style.pointerEvents = '';
+        }
+      });
+    });
+  </script>
+{% endblock %}

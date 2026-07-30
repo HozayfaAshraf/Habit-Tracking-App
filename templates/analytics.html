@@ -1,0 +1,158 @@
+{% extends 'base.html' %} {% block content %}
+    <h1 class="text-2xl font-semibold mb-4">Analytics</h1>
+
+    <p class="opacity-80 mb-4 text-sm">Past 7 days of total check-ins across all habits.</p>
+    <div class="card rounded-2xl p-4 mb-8">
+      <canvas id="chart" height="140"></canvas>
+      <div id="summary" class="text-sm opacity-80 mt-3"></div>
+    </div>
+
+    <div class="flex items-center justify-between mb-3 flex-wrap gap-3">
+      <h2 class="text-xl font-semibold">Monthly Calendar</h2>
+      <select id="habit-filter" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-white/10 text-sm">
+        <option value="">All habits</option>
+        {% for habit in habits %}
+        <option value="{{ habit.id }}">{{ habit.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="card rounded-2xl p-4 md:p-5">
+      <div class="flex items-center justify-between mb-4">
+        <button id="cal-prev" class="cal-nav-btn" aria-label="Previous month">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M12 4L6 10L12 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div id="cal-title" class="font-medium text-sm"></div>
+        <button id="cal-next" class="cal-nav-btn" aria-label="Next month">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M8 4L14 10L8 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-7 gap-1.5 mb-1.5">
+        {% for wd in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}
+        <div class="text-center text-[10px] uppercase tracking-wide opacity-50">{{ wd }}</div>
+        {% endfor %}
+      </div>
+      <div id="cal-grid" class="grid grid-cols-7 gap-1.5"></div>
+
+      <div class="flex items-center gap-2 mt-4 text-[11px] opacity-60">
+        <span>Less</span>
+        <span class="cal-legend-swatch" data-level="0"></span>
+        <span class="cal-legend-swatch" data-level="1"></span>
+        <span class="cal-legend-swatch" data-level="2"></span>
+        <span class="cal-legend-swatch" data-level="3"></span>
+        <span class="cal-legend-swatch" data-level="4"></span>
+        <span>More</span>
+      </div>
+    </div>
+
+  <style>
+    .cal-nav-btn{
+      width:28px; height:28px; border-radius:8px; display:flex; align-items:center; justify-content:center;
+      border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.03); color:#cbd5e1;
+      transition: background-color .15s ease;
+    }
+    .cal-nav-btn:hover{ background: rgba(255,255,255,.08); }
+    .cal-nav-btn svg{ width:14px; height:14px; }
+
+    .cal-day{
+      aspect-ratio: 1 / 1; border-radius: 8px; position: relative;
+      display:flex; align-items:flex-end; justify-content:flex-start; padding:4px;
+      font-size: 10px; opacity:.75; border:1px solid rgba(255,255,255,.06);
+    }
+    .cal-day.cal-day--empty{ border:none; background:transparent; }
+    .cal-day.cal-day--future{ opacity:.3; }
+    .cal-day.cal-day--today{ box-shadow: 0 0 0 2px rgba(255,255,255,.4) inset; }
+
+    .cal-legend-swatch{
+      width:12px; height:12px; border-radius:3px; display:inline-block;
+    }
+    .cal-legend-swatch[data-level="0"]{ background: rgba(255,255,255,.06); }
+    .cal-legend-swatch[data-level="1"]{ background: rgba(16,185,129,.25); }
+    .cal-legend-swatch[data-level="2"]{ background: rgba(16,185,129,.45); }
+    .cal-legend-swatch[data-level="3"]{ background: rgba(16,185,129,.7); }
+    .cal-legend-swatch[data-level="4"]{ background: rgba(16,185,129,1); }
+  </style>
+
+  <script>
+    // ---- Weekly bar chart ----
+    fetch("/analytics.json").then((r) => r.json()).then(({labels, data}) => {
+      document.getElementById('summary').textContent = 'Total check-ins this week: ' + data.reduce((a,b)=>a+b,0);
+      new Chart(document.getElementById('chart'), {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Check-ins', data }]},
+        options: { scales: { y: { beginAtZero: true, precision: 0 } } }
+      });
+    });
+
+    // ---- Monthly calendar heatmap ----
+    const LEVEL_COLORS = ['rgba(255,255,255,.06)', 'rgba(16,185,129,.25)', 'rgba(16,185,129,.45)', 'rgba(16,185,129,.7)', 'rgba(16,185,129,1)'];
+
+    function levelFor(done, total) {
+      if (total === 0) return 0;
+      const ratio = done / total;
+      if (ratio <= 0) return 0;
+      if (ratio < 0.34) return 1;
+      if (ratio < 0.67) return 2;
+      if (ratio < 1) return 3;
+      return 4;
+    }
+
+    let currentYear = null, currentMonth = null;
+
+    async function loadCalendar(year, month) {
+      const habitId = document.getElementById('habit-filter').value;
+      const params = new URLSearchParams();
+      if (year) params.set('year', year);
+      if (month) params.set('month', month);
+      if (habitId) params.set('habit_id', habitId);
+
+      const res = await fetch('/analytics/calendar.json?' + params.toString());
+      const data = await res.json();
+
+      currentYear = data.year;
+      currentMonth = data.month;
+
+      document.getElementById('cal-title').textContent = data.month_name + ' ' + data.year;
+
+      const grid = document.getElementById('cal-grid');
+      grid.innerHTML = '';
+
+      for (let i = 0; i < data.first_weekday; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'cal-day cal-day--empty';
+        grid.appendChild(empty);
+      }
+
+      data.days.forEach((d) => {
+        const cell = document.createElement('div');
+        const level = levelFor(d.done, d.total);
+        cell.className = 'cal-day' + (d.is_future ? ' cal-day--future' : '') + (d.is_today ? ' cal-day--today' : '');
+        cell.style.background = d.is_future ? 'rgba(255,255,255,.03)' : LEVEL_COLORS[level];
+        cell.textContent = d.day;
+        cell.title = d.total > 0
+          ? (d.date + ' — ' + d.done + '/' + d.total + ' habit(s) done')
+          : (d.date + ' — no habits tracked yet');
+        grid.appendChild(cell);
+      });
+    }
+
+    document.getElementById('cal-prev').addEventListener('click', () => {
+      fetch(`/analytics/calendar.json?year=${currentYear}&month=${currentMonth}`)
+        .then(r => r.json())
+        .then(data => loadCalendar(data.prev.year, data.prev.month));
+    });
+
+    document.getElementById('cal-next').addEventListener('click', () => {
+      fetch(`/analytics/calendar.json?year=${currentYear}&month=${currentMonth}`)
+        .then(r => r.json())
+        .then(data => loadCalendar(data.next.year, data.next.month));
+    });
+
+    document.getElementById('habit-filter').addEventListener('change', () => {
+      loadCalendar(currentYear, currentMonth);
+    });
+
+    loadCalendar();
+  </script>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+
+{% block content %}
+    <h1 class="text-2xl font-semibold mb-4">Friends</h1>
+
+    <form method="post" action="/friends/request" class="card rounded-2xl p-4 mb-6 flex gap-3">
+      <input name="username" placeholder="Enter their exact username" required
+             class="flex-1 px-3 py-2 rounded-lg bg-slate-800 border border-white/10" />
+      <button class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500">Send Request</button>
+    </form>
+
+    {% if incoming %}
+    <h2 class="text-lg font-semibold mb-2">Incoming requests</h2>
+    <div class="grid gap-2 mb-6">
+      {% for fr in incoming %}
+      <div class="card rounded-2xl p-3 flex items-center justify-between">
+        <span>{{ fr.requester.username }} wants to be your friend</span>
+        <div class="flex gap-2">
+          <form method="post" action="/friends/{{ fr.id }}/accept">
+            <button class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm">Accept</button>
+          </form>
+          <form method="post" action="/friends/{{ fr.id }}/remove">
+            <button class="px-3 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-sm">Decline</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if outgoing %}
+    <h2 class="text-lg font-semibold mb-2">Pending (sent by you)</h2>
+    <div class="grid gap-2 mb-6">
+      {% for fr in outgoing %}
+      <div class="card rounded-2xl p-3 flex items-center justify-between">
+        <span>Waiting on {{ fr.addressee.username }}</span>
+        <form method="post" action="/friends/{{ fr.id }}/remove">
+          <button class="px-3 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-sm">Cancel</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <h2 class="text-lg font-semibold mb-2">Your friends</h2>
+    <div class="grid gap-2">
+      {% if friends %}
+        {% for f in friends %}
+        <div class="card rounded-2xl p-3 flex items-center justify-between">
+          <span>{{ f.username }}</span>
+          <form method="post" action="/friends/unfriend/{{ f.id }}" onsubmit="return confirm('Remove this friend?')">
+            <button class="px-3 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-sm">Remove</button>
+          </form>
+        </div>
+        {% endfor %}
+      {% else %}
+        <p class="opacity-60 text-sm">No friends yet — send a request above using their username.</p>
+      {% endif %}
+    </div>
+{% endblock %}
