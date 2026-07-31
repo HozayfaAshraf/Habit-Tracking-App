@@ -159,18 +159,21 @@ def are_friends(user_id_a, user_id_b):
     ).first() is not None
 
 
-def recalculate_balance(user):
+def get_balance_breakdown(user):
     """
-    Fully recomputes how much the user owes, from scratch, based on the
-    CURRENT state of their check-ins. Unlike an incremental "only look at new
-    days" approach, this can never drift out of sync: if you go back and
-    check or uncheck a past day, the very next call reflects that correctly.
-    Today is never penalized, since the day isn't over yet.
+    Returns (breakdown, total) where breakdown is a list of dicts, one per
+    habit that's currently contributing to the balance:
+        {habit_id, name, color, missed_days, penalty_amount, amount}
+    sorted by amount owed (highest first). Habits with nothing owed are left
+    out. This is the single source of truth for balance math — both the
+    dashboard breakdown and the running total are derived from it, so they
+    can never disagree with each other.
     """
     today = date.today()
     yesterday = today - timedelta(days=1)
 
     habits = Habit.query.filter_by(user_id=user.id).all()
+    breakdown = []
     total = 0.0
 
     for h in habits:
@@ -185,11 +188,39 @@ def recalculate_balance(user):
             c.date for c in Checkin.query.filter_by(habit_id=h.id, user_id=user.id).all()
         }
 
+        missed_days = 0
         d = start
         while d <= yesterday:
             if d not in checked_dates:
-                total += h.penalty_amount
+                missed_days += 1
             d += timedelta(days=1)
+
+        amount = missed_days * h.penalty_amount
+        total += amount
+
+        if amount > 0:
+            breakdown.append({
+                "habit_id": h.id,
+                "name": h.name,
+                "color": h.color,
+                "missed_days": missed_days,
+                "penalty_amount": h.penalty_amount,
+                "amount": amount,
+            })
+
+    breakdown.sort(key=lambda row: row["amount"], reverse=True)
+    return breakdown, total
+
+
+def recalculate_balance(user):
+    """
+    Fully recomputes how much the user owes, from scratch, based on the
+    CURRENT state of their check-ins. Unlike an incremental "only look at new
+    days" approach, this can never drift out of sync: if you go back and
+    check or uncheck a past day, the very next call reflects that correctly.
+    Today is never penalized, since the day isn't over yet.
+    """
+    _, total = get_balance_breakdown(user)
 
     if user.balance != total:
         user.balance = total
@@ -267,7 +298,11 @@ def logout():
 @app.route('/')
 @login_required
 def index():
-    recalculate_balance(current_user)
+    balance_breakdown, balance_total = get_balance_breakdown(current_user)
+    if current_user.balance != balance_total:
+        current_user.balance = balance_total
+        db.session.add(current_user)
+        db.session.commit()
 
     today = date.today()
     days = [today - timedelta(days=i) for i in reversed(range(7))]
@@ -311,6 +346,8 @@ def index():
         shared_done_today=shared_done_today,
         shared_streaks=shared_streaks,
         current_user=current_user,
+        balance_breakdown=balance_breakdown,
+        balance_total=balance_total,
     )
 
 

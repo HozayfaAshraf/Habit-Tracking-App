@@ -7,6 +7,33 @@
     </div>
     <p class="text-sm opacity-60 mb-6">Logged in as <span class="font-medium">{{ current_user.username }}</span></p>
 
+    {% if balance_breakdown %}
+    <div class="card rounded-2xl p-4 md:p-5 mb-6 balance-card">
+      <div class="flex items-center justify-between mb-3">
+        <div class="font-medium text-sm">Where your balance comes from</div>
+        <div class="text-rose-300 font-semibold text-sm">{{ "%.2f"|format(balance_total) }} EGP</div>
+      </div>
+      <div class="grid gap-2">
+        {% for row in balance_breakdown %}
+        <div class="flex items-center justify-between text-sm">
+          <div class="flex items-center gap-2 min-w-0">
+            <div class="w-2.5 h-2.5 rounded-full shrink-0" style="background:{{ row.color }}"></div>
+            <span class="truncate">{{ row.name }}</span>
+            <span class="text-xs opacity-50 whitespace-nowrap">
+              {{ row.missed_days }} day{{ 's' if row.missed_days != 1 else '' }} missed × {{ "%.2f"|format(row.penalty_amount) }} EGP
+            </span>
+          </div>
+          <div class="font-medium shrink-0">{{ "%.2f"|format(row.amount) }} EGP</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% elif habits %}
+    <div class="card rounded-2xl p-4 mb-6 text-sm opacity-70">
+      No balance owed right now — keep it up! 🎉
+    </div>
+    {% endif %}
+
     <h2 class="text-lg font-semibold mb-3">My Habits</h2>
     <div class="grid gap-4">
       {% for habit in habits %}
@@ -120,6 +147,8 @@
     </div>
 
   <style>
+    .balance-card{ border-left: 3px solid rgba(244,63,94,.5); }
+
     .streak-pill{
       display:inline-flex; align-items:center; gap:4px;
       font-size:.72rem; padding:2px 8px; border-radius:999px;
