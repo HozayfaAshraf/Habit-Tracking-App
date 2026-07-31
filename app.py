@@ -1,5 +1,6 @@
 from calendar import monthrange
 from datetime import date, timedelta
+import os
 from flask import Flask, render_template, request, url_for, redirect, flash, jsonify, abort
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import UniqueConstraint
@@ -13,7 +14,9 @@ app = Flask(__name__)
 
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///habits.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-app.config['SECRET_KEY'] = 'dev-password-secret-key'  # change this before deploying
+# In production, set a real SECRET_KEY via an environment variable instead of
+# relying on the dev fallback below (see README for how to do this).
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-password-secret-key')
 
 db = SQLAlchemy(app)
 
@@ -156,38 +159,44 @@ def are_friends(user_id_a, user_id_b):
     ).first() is not None
 
 
-def process_missed_penalties(user):
+def recalculate_balance(user):
     """
-    Walk forward from the last day we already checked, up to (but not
-    including) today, and add to the user's balance for any of THEIR OWN
-    habits that has no check-in on that day. Today is never penalized since
-    the day isn't over yet. Safe to call every time the user loads a page.
+    Fully recomputes how much the user owes, from scratch, based on the
+    CURRENT state of their check-ins. Unlike an incremental "only look at new
+    days" approach, this can never drift out of sync: if you go back and
+    check or uncheck a past day, the very next call reflects that correctly.
+    Today is never penalized, since the day isn't over yet.
     """
     today = date.today()
-    d = user.last_penalty_check + timedelta(days=1)
-
-    if d >= today:
-        return  # nothing new to process
+    yesterday = today - timedelta(days=1)
 
     habits = Habit.query.filter_by(user_id=user.id).all()
-    changed = False
+    total = 0.0
 
-    while d < today:
-        for h in habits:
-            if h.created_at and h.created_at > d:
-                continue  # habit didn't exist yet on that day
-            existing = Checkin.query.filter_by(habit_id=h.id, user_id=user.id, date=d).first()
-            if not existing and h.penalty_amount:
-                user.balance = (user.balance or 0.0) + h.penalty_amount
-                changed = True
-        user.last_penalty_check = d
-        d += timedelta(days=1)
+    for h in habits:
+        if not h.penalty_amount:
+            continue  # no penalty configured for this habit, nothing to charge
 
-    if changed:
-        flash("Balance updated: missed habits added to your total.", "error")
+        start = h.created_at or yesterday
+        if start > yesterday:
+            continue  # habit didn't exist for any day that's already over
 
-    db.session.add(user)
-    db.session.commit()
+        checked_dates = {
+            c.date for c in Checkin.query.filter_by(habit_id=h.id, user_id=user.id).all()
+        }
+
+        d = start
+        while d <= yesterday:
+            if d not in checked_dates:
+                total += h.penalty_amount
+            d += timedelta(days=1)
+
+    if user.balance != total:
+        user.balance = total
+        db.session.add(user)
+        db.session.commit()
+
+    return total
 
 
 # ---------- AUTH ROUTES ----------
@@ -258,7 +267,7 @@ def logout():
 @app.route('/')
 @login_required
 def index():
-    process_missed_penalties(current_user)
+    recalculate_balance(current_user)
 
     today = date.today()
     days = [today - timedelta(days=i) for i in reversed(range(7))]
@@ -544,6 +553,9 @@ def toggle_checkin():
     if habit.user_id != current_user.id:
         return jsonify({"ok": False, "error": "Not authorized"}), 403
 
+    if d != date.today():
+        return jsonify({"ok": False, "error": "Only today's check-in can still be changed — past days are locked."}), 400
+
     existing = Checkin.query.filter_by(habit_id=hid, user_id=uid, date=d).first()
 
     if existing:
@@ -557,8 +569,9 @@ def toggle_checkin():
     db.session.commit()
 
     new_streak = get_streak(hid, uid, date.today())
+    new_balance = recalculate_balance(current_user)
 
-    return jsonify({"ok": True, "checked": status, "streak": new_streak})
+    return jsonify({"ok": True, "checked": status, "streak": new_streak, "balance": new_balance})
 
 
 @app.route("/analytics")

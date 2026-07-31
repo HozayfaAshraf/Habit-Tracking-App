@@ -52,12 +52,16 @@
                 <span class="text-[10px] uppercase tracking-wide opacity-50">{{ day.strftime("%a") }}</span>
                 <button
                   type="button"
+                  {% if is_today %}
                   data-hid="{{ habit.id }}"
                   data-date="{{ day.isoformat() }}"
                   data-color="{{ habit.color }}"
+                  {% else %}
+                  disabled
+                  {% endif %}
                   aria-pressed="{{ 'true' if on else 'false' }}"
-                  class="toggle day-toggle {{ 'is-checked' if on else '' }} {{ 'is-today' if is_today else '' }}"
-                  title="{{ day.strftime('%A, %b %d') }}">
+                  class="toggle day-toggle {{ 'is-checked' if on else '' }} {{ 'is-today' if is_today else '' }} {{ 'is-locked' if not is_today else '' }}"
+                  title="{{ day.strftime('%A, %b %d') }}{{ '' if is_today else ' — locked' }}">
                   <span class="check-mark">
                     <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
                       <path d="M4 10.5L8 14.5L16 6" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -151,6 +155,8 @@
       display:flex; align-items:center; justify-content:center; position:relative;
     }
     .day-toggle.is-today{ box-shadow: 0 0 0 2px rgba(255,255,255,.35) inset; }
+    .day-toggle.is-locked{ opacity:.55; cursor: default; }
+    .day-toggle.is-locked:hover{ transform: none; border-color: rgba(255,255,255,.12); }
     .day-toggle .day-number{ font-size:.72rem; opacity:.65; }
     .day-toggle.is-checked .day-number{ display:none; }
     .day-toggle .check-mark{ width:16px; height:16px; align-items:center; justify-content:center; }
@@ -211,6 +217,11 @@
               const streakElement = document.getElementById(`streak-${habit_id}`);
               if (streakElement && response.data.streak !== undefined) {
                 streakElement.innerText = response.data.streak;
+              }
+
+              const balanceElement = document.getElementById('balance-owed');
+              if (balanceElement && response.data.balance !== undefined) {
+                balanceElement.innerText = response.data.balance.toFixed(2);
               }
 
               const chartRes = await fetch("/analytics.json");
